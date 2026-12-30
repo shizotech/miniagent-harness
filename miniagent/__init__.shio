@@ -1,0 +1,30 @@
+// The miniagent standalone (issue #1067): started without arguments, the bundled executable runs this script, and it
+// starts the miniagent of the bundle as `shz miniagent --node --web` would: a node on ShizoNet with the web interface
+// at http://127.0.0.1:13337/. Built by ../build.shio with the library of `shz bundle`.
+//
+// The miniagent reads its options with std.argv() / std.argc() / std.argvoption(); std.argv() is the argument list of
+// the process itself, so the defaults are added to it before the miniagent is loaded. Started without arguments the
+// list is empty, while the miniagent reads from index 1 on (index 0 is the script of `shz <script>`): the path of this
+// script goes first.
+
+// On Windows the exe hides its console when it is started without a script argument (an app with a window of its own);
+// the miniagent is a command line app: it prints its log there, asks for a model config on the first start and stops
+// with Ctrl+C. std.show_console() is new (#1067): an interpreter older than that has no such function, and calling it
+// directly would stop this script at compile time.
+if(shzdocs.get_path("std.show_console").found)
+{
+	_console = std.module();
+	_console.load_code("std.show_console(1);");
+}
+
+_args = std.argv();
+if(std.argc() == 0)
+	_args.push(__DIR__ + "/__init__.shio");
+for(_flag : ["--node", "--web"])
+{
+	if(!std.argvflag(_flag))
+		_args.push(_flag);
+}
+
+_miniagent = std.module();
+_miniagent.load_file(__DIR__ + "/../shizotech/system/miniagent/__init__.shio");

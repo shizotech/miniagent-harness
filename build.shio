@@ -1,0 +1,169 @@
+// Builds the miniagent standalone: a command line app that starts the miniagent as
+// `shz miniagent --node --web` does. One folder per platform, made by the library of `shz bundle`
+// (shizotech/system/bundle/bundle_lib.shio) from a ShizoScript `release/` folder (the standard library
+// release/shizotech and the interpreters release/bundles/<platform>/data/shz):
+//
+//   <out_root>/miniagent_<platform>/
+//       miniagent.exe / miniagent.out     the interpreter; without arguments it runs miniagent/__init__.shio
+//       miniagent/__init__.shio           the project of this folder: adds --node --web, loads the miniagent
+//       shizotech/system/                 the system scripts, the miniagent among them
+//       shizotech/packages/, includes/    what the miniagent and the system scripts it includes use
+//
+//   shz build.shio --release <dir> [out_root] [--platform <p>]... [--zip] [--tar]
+//
+//   --release    the `release/` folder of a ShizoScript checkout (parent of shizotech/ and bundles/);
+//                default: `release/` next to this repo, `../shizoscript3/release`, `../../release` (when this
+//                repository sits in a checkout as `_standalones/miniagent_standalone`)
+//   out_root     default: bundles/ in this repository
+//   --platform   only these (windows_x64, linux_x64, linux_arm64, macos_arm64); default: every platform that has an
+//                interpreter in <release>/bundles/<platform>/data/
+//   --zip/--tar  an archive of each bundle next to it (make the Linux archives on Linux: zip keeps no executable bit)
+//
+// `shz bundle` only follows the imports and #includes of the project's own scripts. The miniagent lives in
+// shizotech/system/, so this script scans it (every .shio of system/miniagent and the system scripts they include)
+// and hands the packages to bundle_make as `with`; the #include libraries it finds are copied after bundle_make.
+// Exit code 1 when a bundle could not be made.
+
+#include "shizotech/system/bundle/bundle_lib"
+
+release = "";
+tech = "";
+
+usage()
+{
+	std.print("usage: shz build.shio --release <dir> [out_root] [--platform <p>]... [--zip] [--tar]");
+}
+
+out_root = bundle_abs(__DIR__ + "/bundles");
+platforms = [];
+zip = false;
+tar = false;
+for(i = 1; i < std.argc(); i++)
+{
+	a = std.string(std.argv(i));
+	if(a == "--help" || a == "-h")
+	{
+		usage();
+		std.exitprocess(0);
+	}
+	else if(a == "--release" && i + 1 < std.argc())
+	{
+		i++;
+		release = bundle_abs(std.string(std.argv(i)));
+	}
+	else if(a == "--platform" && i + 1 < std.argc())
+	{
+		i++;
+		platforms.push(std.string(std.argv(i)));
+	}
+	else if(a == "--zip")
+		zip = true;
+	else if(a == "--tar")
+		tar = true;
+	else if(!a.starts("-"))
+		out_root = bundle_abs(a);
+	else
+	{
+		std.print("miniagent standalone: unknown option " + a);
+		usage();
+		std.exitprocess(1);
+	}
+}
+if(release.empty())
+{
+	for(c : [__DIR__ + "/release", __DIR__ + "/../shizoscript3/release", __DIR__ + "/../../release", __DIR__ + "/../release"])
+	{
+		if(fileio.is_directory(c + "/shizotech") && fileio.is_directory(c + "/bundles"))
+		{
+			release = bundle_abs(c);
+			break;
+		}
+	}
+}
+if(release.empty() || !fileio.is_directory(release + "/shizotech"))
+{
+	std.print("miniagent standalone: no ShizoScript release folder (pass --release <shizoscript3>/release)");
+	std.exitprocess(1);
+}
+tech = release + "/shizotech";
+if(!fileio.is_directory(tech + "/system/miniagent"))
+{
+	std.print("miniagent standalone: " + tech + "/system/miniagent is missing");
+	std.exitprocess(1);
+}
+
+BINARIES = [
+	windows_x64 = "bundles/windows_x64/data/shz.exe",
+	linux_x64 = "bundles/linux_x64/data/shz",
+	linux_arm64 = "bundles/linux_arm64/data/shz",
+	macos_arm64 = "bundles/macos_arm64/data/shz"
+];
+
+// what the miniagent uses: root = shizotech/system, so an #include of another system script is followed as well
+st = [root = bundle_abs(tech + "/system"), includes = bundle_abs(tech + "/includes"), scanned = std.json(),
+	packages = std.json(), include_dirs = std.json(), project_files = std.json(), unresolved = [], outside = []];
+for(f : bundle_project_scripts(bundle_abs(tech + "/system/miniagent")))
+	bundle_scan_file(st, f);
+with = [];
+for(pkg, v : st.packages)
+{
+	// an "import x" of embedded Python / TypeScript text is no ShizoScript package
+	if(fileio.exists(tech + "/packages/" + pkg + "/package.shz"))
+		with.push(pkg);
+}
+// skills/shizoscript imports every package of the folder by a computed name: these are the ones it can use
+std.print("miniagent standalone: packages " + with.combine_string(", ").removesuffix(", "));
+
+if(platforms.size() == 0)
+{
+	for(pl, bin : BINARIES)
+	{
+		if(fileio.exists(release + "/" + bin))
+			platforms.push(pl);
+		else
+			std.print("miniagent standalone: no " + pl + " (no " + release + "/" + bin + ")");
+	}
+}
+fileio.mkdir(out_root);
+
+failed = 0;
+for(pl : platforms)
+{
+	if(!BINARIES.has(pl))
+	{
+		std.print("miniagent standalone: unknown platform " + pl);
+		failed++;
+		continue;
+	}
+	opt = bundle_options(__DIR__ + "/miniagent", out_root + "/miniagent_" + pl);
+	opt.platform = pl;
+	opt.shz = release + "/" + BINARIES[pl];
+	opt.shizotech = tech;
+	opt.with = with;
+	// the archives are written below, after the #include libraries are in
+	res = bundle_make(opt);
+	if(res.ok)
+	{
+		for(inc, v : st.include_dirs)
+		{
+			if(fileio.exists(res.out + "/shizotech/includes/" + inc))
+				continue;
+			fileio.mkdir(res.out + "/shizotech/includes");
+			if(bundle_copy(res, st.includes + "/" + inc, res.out + "/shizotech/includes/" + inc))
+				res.includes.push(inc);
+		}
+		if(res.failed.size() > 0)
+		{
+			res.ok = false;
+			res.error = "copy failed: " + res.failed[0];
+		}
+	}
+	if(res.ok && zip)
+		res.ok = bundle_write_zip(res, res.out, res.out + ".zip");
+	if(res.ok && tar)
+		res.ok = bundle_write_tar(res, res.out, res.out + ".tar.gz", bundle_host_platform());
+	bundle_report(res);
+	if(!res.ok)
+		failed++;
+}
+std.exitprocess(failed ? 1 : 0);
