@@ -52,11 +52,23 @@ certutil -hashfile miniagent_windows_x64.zip SHA256   # Windows (compare with th
 
 ## Run
 
-Start `miniagent.exe` (Windows) or `./miniagent.out` (Linux) with no argument. On the first start
-without a model config the node asks for one in the console (url, context length, token, model
-name); it is saved as `default_model.json` in the config folder of ShizoScript
-(`~/.config/shizoscript/Configs/miniagent/` on Linux, `Documents\Shizoscript\Configs\miniagent\` on
-Windows) and used from then on. The web interface then runs on port 13337, Ctrl+C stops the node.
+Start `miniagent.exe` (Windows) or `./miniagent.out` (Linux) with no argument. The node no longer asks
+for a model endpoint in the console: the endpoint files live in `.../Configs/miniagent/modelconfigs/`
+(`~/.config/shizoscript/Configs/miniagent/modelconfigs/` on Linux,
+`Documents\Shizoscript\Configs\miniagent\modelconfigs\` on Windows), and on a first start without an
+endpoint the web interface opens Settings automatically so one can be added and activated. The
+interface runs on port 13337; on Windows the default browser opens http://127.0.0.1:13337/
+automatically a couple of seconds after the node starts listening. Ctrl+C stops the node.
+
+### Model endpoints
+
+The API endpoint of the model is configured in the **web interface**, not on the command line:
+**Settings → Model endpoints** lists, adds, edits, deletes and activates the endpoint files
+(`Configs/miniagent/modelconfigs/<name>.json`; tokens are write-only). The active endpoint is
+saved in `Configs/miniagent/active_endpoint.json` and loaded again when the node restarts without
+a `--config`. A node started without an endpoint refuses sessions with "No model endpoint
+configured" until one is added. The JSON API is `GET/POST /api/endpoints`,
+`PUT /api/endpoints/active`, `DELETE /api/endpoints/<name>`.
 
 Facts of the bundled exe that this app depends on (measured 2026-12-06):
 
@@ -130,7 +142,7 @@ miniagent_<platform>/
 
 | File | What it is |
 |---|---|
-| `miniagent/__init__.shio` | the project: shows the console (Windows), adds `--node --web` to the arguments, loads `shizotech/system/miniagent` of the bundle |
+| `miniagent/__init__.shio` | the project: shows the console and opens the browser on Windows, adds `--node --web` to the arguments, loads `shizotech/system/miniagent` of the bundle |
 | `build.shio` | makes the standalone of every platform from a ShizoScript `release/` folder, with the library of `shz bundle` |
 | `shizotech/system/bundle/bundle_lib.shio` | copy of the library of `shz bundle` (`shizoscript3` `release/shizotech/system/bundle/bundle_lib.shio`) |
 | `bundles/` | the output of `build.shio` (not tracked) |
